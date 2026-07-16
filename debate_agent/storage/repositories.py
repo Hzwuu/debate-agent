@@ -48,6 +48,7 @@ class DebateRepository:
         rounds: int,
         use_retrieval: bool,
         judge_backend: str,
+        session: Session | None = None,
     ) -> Debate:
         """Store a newly configured debate in the pending state."""
         debate = Debate(
@@ -58,9 +59,9 @@ class DebateRepository:
             use_retrieval=use_retrieval,
             judge_backend=judge_backend,
         )
-        with self.database.transaction() as session:
-            session.add(debate)
-            session.flush()
+        with self._write_session(session) as write_session:
+            write_session.add(debate)
+            write_session.flush()
         return debate
 
     def get_debate(self, debate_id: str) -> Debate | None:
@@ -102,17 +103,18 @@ class DebateRepository:
         status: str = "completed",
         error: str | None = None,
         output_payload: dict[str, object] | None = None,
+        session: Session | None = None,
     ) -> Stage:
         """Finish a stage and retain its result or terminal error."""
-        with self.database.transaction() as session:
-            stage = session.get(Stage, stage_id)
+        with self._write_session(session) as write_session:
+            stage = write_session.get(Stage, stage_id)
             if stage is None:
                 raise KeyError(f"Unknown stage: {stage_id}")
             stage.status = status
             stage.error = error
             stage.output_payload = output_payload
             stage.finished_at = utc_now()
-            session.flush()
+            write_session.flush()
         return stage
 
     def get_stage(self, stage_id: str) -> Stage | None:
@@ -147,6 +149,7 @@ class DebateRepository:
         concessions: list[str] | None = None,
         unresolved_issues: list[str] | None = None,
         structured_output_failed: bool = False,
+        session: Session | None = None,
     ) -> Speech:
         """Append a structured transcript turn for a debate."""
         speech = Speech(
@@ -165,9 +168,9 @@ class DebateRepository:
             public_response=public_response,
             structured_output_failed=structured_output_failed,
         )
-        with self.database.transaction() as session:
-            session.add(speech)
-            session.flush()
+        with self._write_session(session) as write_session:
+            write_session.add(speech)
+            write_session.flush()
         return speech
 
     def list_speeches(self, debate_id: str) -> list[Speech]:
@@ -189,6 +192,7 @@ class DebateRepository:
         page_count: int,
         source_text: str = "",
         status: str = "ready",
+        session: Session | None = None,
     ) -> Document:
         """Store metadata and extracted text for one document."""
         document = Document(
@@ -199,13 +203,17 @@ class DebateRepository:
             source_text=source_text,
             status=status,
         )
-        with self.database.transaction() as session:
-            session.add(document)
-            session.flush()
+        with self._write_session(session) as write_session:
+            write_session.add(document)
+            write_session.flush()
         return document
 
     def replace_chunks(
-        self, document_id: str, chunks: Sequence[Mapping[str, Any]]
+        self,
+        document_id: str,
+        chunks: Sequence[Mapping[str, Any]],
+        *,
+        session: Session | None = None,
     ) -> list[Chunk]:
         """Atomically replace a document's chunks and FTS5 entries."""
         stored_chunks = [
@@ -224,18 +232,18 @@ class DebateRepository:
             )
             for ordinal, chunk in enumerate(chunks)
         ]
-        with self.database.transaction() as session:
-            if session.get(Document, document_id) is None:
+        with self._write_session(session) as write_session:
+            if write_session.get(Document, document_id) is None:
                 raise KeyError(f"Unknown document: {document_id}")
-            session.execute(
+            write_session.execute(
                 text("DELETE FROM chunk_fts WHERE document_id = :document_id"),
                 {"document_id": document_id},
             )
-            session.execute(delete(Chunk).where(Chunk.document_id == document_id))
-            session.add_all(stored_chunks)
-            session.flush()
+            write_session.execute(delete(Chunk).where(Chunk.document_id == document_id))
+            write_session.add_all(stored_chunks)
+            write_session.flush()
             if stored_chunks:
-                session.execute(
+                write_session.execute(
                     text(
                         "INSERT INTO chunk_fts (chunk_id, document_id, content) "
                         "VALUES (:chunk_id, :document_id, :content)"
@@ -265,17 +273,19 @@ class DebateRepository:
         with self.database.session_factory() as session:
             return list(session.scalars(statement))
 
-    def delete_document(self, document_id: str) -> bool:
+    def delete_document(
+        self, document_id: str, *, session: Session | None = None
+    ) -> bool:
         """Atomically remove a document, its chunks, and its FTS5 rows."""
-        with self.database.transaction() as session:
-            document = session.get(Document, document_id)
+        with self._write_session(session) as write_session:
+            document = write_session.get(Document, document_id)
             if document is None:
                 return False
-            session.execute(
+            write_session.execute(
                 text("DELETE FROM chunk_fts WHERE document_id = :document_id"),
                 {"document_id": document_id},
             )
-            session.delete(document)
+            write_session.delete(document)
         return True
 
     def record_model_call(
@@ -295,6 +305,7 @@ class DebateRepository:
         latency_ms: int | None = None,
         started_at: datetime | None = None,
         finished_at: datetime | None = None,
+        session: Session | None = None,
     ) -> ModelCall:
         """Save the audit record for one completed or failed model call."""
         model_call = ModelCall(
@@ -314,9 +325,9 @@ class DebateRepository:
             finished_at=finished_at
             or (utc_now() if status in {"completed", "failed"} else None),
         )
-        with self.database.transaction() as session:
-            session.add(model_call)
-            session.flush()
+        with self._write_session(session) as write_session:
+            write_session.add(model_call)
+            write_session.flush()
         return model_call
 
     def list_model_calls(self, debate_id: str) -> list[ModelCall]:
@@ -330,7 +341,11 @@ class DebateRepository:
             return list(session.scalars(statement))
 
     def save_verdict(
-        self, debate_id: str, verdict: Mapping[str, Any] | Any
+        self,
+        debate_id: str,
+        verdict: Mapping[str, Any] | Any,
+        *,
+        session: Session | None = None,
     ) -> JudgeResult:
         """Insert or replace a debate's final judge result atomically."""
         payload = _as_json_mapping(verdict)
@@ -340,8 +355,8 @@ class DebateRepository:
         except KeyError as error:
             raise ValueError(f"Verdict payload is missing {error.args[0]!r}.") from error
 
-        with self.database.transaction() as session:
-            result = session.scalar(
+        with self._write_session(session) as write_session:
+            result = write_session.scalar(
                 select(JudgeResult).where(JudgeResult.debate_id == debate_id)
             )
             if result is None:
@@ -353,14 +368,14 @@ class DebateRepository:
                     con_score=_optional_mapping(payload.get("con_score")),
                     verdict_payload=payload,
                 )
-                session.add(result)
+                write_session.add(result)
             else:
                 result.winner = winner
                 result.rationale = rationale
                 result.pro_score = _optional_mapping(payload.get("pro_score"))
                 result.con_score = _optional_mapping(payload.get("con_score"))
                 result.verdict_payload = payload
-            session.flush()
+            write_session.flush()
         return result
 
     def get_verdict(self, debate_id: str) -> JudgeResult | None:
@@ -378,6 +393,7 @@ class DebateRepository:
         results: list[dict[str, Any]],
         context: str,
         stage_id: str | None = None,
+        session: Session | None = None,
     ) -> RetrievalSnapshot:
         """Save the evidence context used to produce one stage output."""
         snapshot = RetrievalSnapshot(
@@ -387,9 +403,9 @@ class DebateRepository:
             results=results,
             context=context,
         )
-        with self.database.transaction() as session:
-            session.add(snapshot)
-            session.flush()
+        with self._write_session(session) as write_session:
+            write_session.add(snapshot)
+            write_session.flush()
         return snapshot
 
     def list_retrieval_snapshots(self, debate_id: str) -> list[RetrievalSnapshot]:

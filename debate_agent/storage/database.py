@@ -47,6 +47,10 @@ class Database:
                 )
             )
 
+    def close(self) -> None:
+        """Release pooled SQLite connections; safe to call more than once."""
+        self.engine.dispose()
+
     @contextmanager
     def transaction(self) -> Iterator[Session]:
         """Yield a session that commits atomically or rolls back on error."""

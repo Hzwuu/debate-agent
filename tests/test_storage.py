@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from datetime import timezone
 from pathlib import Path
 
 import pytest
@@ -12,11 +14,23 @@ from debate_agent.storage.repositories import DebateRepository
 
 
 @pytest.fixture
-def repository(tmp_path: Path) -> DebateRepository:
+def repository(tmp_path: Path) -> Iterator[DebateRepository]:
     """Create an isolated SQLite database for each test."""
     database = Database(f"sqlite:///{(tmp_path / 'debates.sqlite3').as_posix()}")
     database.initialize()
-    return DebateRepository(database)
+    try:
+        yield DebateRepository(database)
+    finally:
+        database.close()
+
+
+def test_database_close_is_idempotent(tmp_path: Path) -> None:
+    """Closing a SQLite database releases resources without requiring call guards."""
+    database = Database(f"sqlite:///{(tmp_path / 'close.sqlite3').as_posix()}")
+    database.initialize()
+
+    database.close()
+    database.close()
 
 
 def test_create_debate_persists_all_requested_fields(
@@ -353,3 +367,79 @@ def test_transaction_rolls_back_stage_when_enclosing_work_fails(
             raise RuntimeError("abort stage")
 
     assert repository.list_stages(debate.id) == []
+
+
+def test_caller_transaction_rolls_back_stage_and_speech_together(
+    repository: DebateRepository,
+) -> None:
+    """Caller-owned transactions never leak independently committed repository writes."""
+    debate = repository.create_debate(
+        topic="Should cities restrict private cars?",
+        pro_position="Yes, to reduce pollution.",
+        con_position="No, because access matters.",
+        rounds=2,
+        use_retrieval=True,
+        judge_backend="cloud",
+    )
+
+    with pytest.raises(RuntimeError, match="abort debate work"):
+        with repository.database.transaction() as session:
+            stage = repository.record_stage_started(
+                debate.id,
+                stage_type="opening",
+                sequence=1,
+                side="pro",
+                round_number=1,
+                session=session,
+            )
+            repository.add_speech(
+                debate.id,
+                stage_id=stage.id,
+                sequence=1,
+                round_number=1,
+                round_type="opening",
+                side="pro",
+                content="A car restriction reduces congestion.",
+                summary="Restrictions can improve mobility.",
+                public_response="Prioritize public space.",
+                session=session,
+            )
+            raise RuntimeError("abort debate work")
+
+    assert len(repository.list_stages(debate.id)) == 0
+    assert len(repository.list_speeches(debate.id)) == 0
+
+
+def test_reloaded_timestamps_are_normalized_to_utc(
+    repository: DebateRepository,
+) -> None:
+    """SQLite reads retain an explicit UTC timezone for persisted timestamps."""
+    debate = repository.create_debate(
+        topic="Should cities restrict private cars?",
+        pro_position="Yes, to reduce pollution.",
+        con_position="No, because access matters.",
+        rounds=2,
+        use_retrieval=True,
+        judge_backend="cloud",
+    )
+    stage = repository.record_stage_started(
+        debate.id,
+        stage_type="opening",
+        sequence=1,
+        side="pro",
+        round_number=1,
+    )
+    repository.record_stage_finished(stage.id)
+
+    stored_debate = repository.get_debate(debate.id)
+    stored_stage = repository.get_stage(stage.id)
+
+    assert stored_debate is not None
+    assert stored_stage is not None
+    assert stored_debate.created_at.tzinfo == timezone.utc
+    assert stored_debate.updated_at.tzinfo == timezone.utc
+    assert stored_stage.started_at is not None
+    assert stored_stage.finished_at is not None
+    assert stored_stage.created_at.tzinfo == timezone.utc
+    assert stored_stage.started_at.tzinfo == timezone.utc
+    assert stored_stage.finished_at.tzinfo == timezone.utc
