@@ -182,3 +182,13 @@ class HealthResponse(ApiSchema):
     status: Literal["ok"] = "ok"
     version: NonEmptyText
     database_available: StrictBool
+    api_available: StrictBool = True
+    fts_available: StrictBool = False
+    vector_available: StrictBool = False
+    model_configured: StrictBool = False
+
+
+class DeleteResponse(ApiSchema):
+    """Confirmation returned after a document has been removed."""
+
+    deleted: StrictBool

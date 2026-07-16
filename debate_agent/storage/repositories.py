@@ -69,6 +69,23 @@ class DebateRepository:
         with self.database.session_factory() as session:
             return session.scalar(select(Debate).where(Debate.id == debate_id))
 
+    def set_debate_status(
+        self,
+        debate_id: str,
+        status: str,
+        *,
+        session: Session | None = None,
+    ) -> Debate:
+        """Persist a lifecycle transition without exposing ORM mutation to callers."""
+        with self._write_session(session) as write_session:
+            debate = write_session.get(Debate, debate_id)
+            if debate is None:
+                raise KeyError(f"Unknown debate: {debate_id}")
+            debate.status = status
+            debate.updated_at = utc_now()
+            write_session.flush()
+        return debate
+
     def record_stage_started(
         self,
         debate_id: str,
