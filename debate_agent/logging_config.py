@@ -19,6 +19,10 @@ _API_KEY_PATTERN = re.compile(
     r"(?i)(\b[\"']?[a-z0-9_-]*api[_-]?key[\"']?\s*[:=]\s*)"
     r"(?:\"[^\"]*\"|'[^']*'|[^\s,;}\]]+)"
 )
+_SECRET_PATTERN = re.compile(
+    r"(?i)(\b[\"']?[a-z0-9_-]*secret[\"']?\s*[:=]\s*)"
+    r"(?:\"[^\"]*\"|'[^']*'|[^\s,;}\]]+)"
+)
 _SENSITIVE_FIELD_NAMES = frozenset(
     {
         "api_key",
@@ -28,6 +32,7 @@ _SENSITIVE_FIELD_NAMES = frozenset(
         "authorization",
         "proxy_authorization",
         "proxy-authorization",
+        "secret",
     }
 )
 _BUILTIN_RECORD_FIELDS = frozenset(logging.makeLogRecord({}).__dict__)
@@ -40,14 +45,15 @@ def _is_sensitive_field(name: object) -> bool:
     normalized = name.lower().replace("-", "_")
     return (
         normalized in {field.replace("-", "_") for field in _SENSITIVE_FIELD_NAMES}
-        or normalized.endswith(("_api_key", "_apikey"))
+        or normalized.endswith(("_api_key", "_apikey", "_secret"))
     )
 
 
 def _redact_text(value: str) -> str:
     """Mask known secret-bearing fragments in a rendered log message."""
     value = _AUTHORIZATION_PATTERN.sub(rf"\1{_REDACTED}", value)
-    return _API_KEY_PATTERN.sub(rf"\1{_REDACTED}", value)
+    value = _API_KEY_PATTERN.sub(rf"\1{_REDACTED}", value)
+    return _SECRET_PATTERN.sub(rf"\1{_REDACTED}", value)
 
 
 def _redact_value(value: Any, *, field_name: object = None) -> Any:

@@ -91,3 +91,40 @@ def test_logging_redacts_authorization_and_api_keys_without_duplicate_handlers()
     assert record.api_key == "[REDACTED]"
     assert record.cloud_model_api_key == "[REDACTED]"
     assert record.headers["Authorization"] == "[REDACTED]"
+
+
+def test_logging_redacts_textual_secret_assignments() -> None:
+    """Plain-text secret assignments are masked without changing unrelated text."""
+    logger = logging.getLogger("debate_agent")
+    record = logger.makeRecord(
+        logger.name,
+        logging.INFO,
+        __file__,
+        1,
+        "event=completed secret=leaked-value request_id=42",
+        (),
+        None,
+    )
+
+    assert RedactSensitiveDataFilter().filter(record)
+    assert "leaked-value" not in record.getMessage()
+    assert record.getMessage() == "event=completed secret=[REDACTED] request_id=42"
+
+
+def test_logging_redacts_structured_secret_fields() -> None:
+    """Structured log records cannot expose generic secret fields."""
+    logger = logging.getLogger("debate_agent")
+    record = logger.makeRecord(
+        logger.name,
+        logging.INFO,
+        __file__,
+        1,
+        "document processed",
+        (),
+        None,
+        extra={"secret": "leaked-value", "document_id": "doc-42"},
+    )
+
+    assert RedactSensitiveDataFilter().filter(record)
+    assert record.secret == "[REDACTED]"
+    assert record.document_id == "doc-42"
