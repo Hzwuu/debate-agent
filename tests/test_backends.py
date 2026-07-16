@@ -221,6 +221,33 @@ async def test_openai_compatible_maps_bad_http_status_to_domain_error() -> None:
 
 
 @pytest.mark.asyncio
+async def test_openai_compatible_maps_invalid_utf8_json_to_domain_error() -> None:
+    """Undecodable HTTP success bodies never leak parser implementation errors."""
+    client = httpx.AsyncClient(
+        transport=httpx.MockTransport(
+            lambda _: httpx.Response(
+                200,
+                content=b"\xff",
+                headers={"content-type": "application/json"},
+            )
+        )
+    )
+    backend = OpenAICompatibleBackend(
+        base_url="https://models.example/v1",
+        api_key="test-key",
+        model="test-model",
+        client=client,
+        retry_delay_seconds=0,
+    )
+
+    try:
+        with pytest.raises(ModelCallError, match="malformed"):
+            await backend.generate(MESSAGES)
+    finally:
+        await client.aclose()
+
+
+@pytest.mark.asyncio
 async def test_backend_logs_never_include_api_keys(caplog: pytest.LogCaptureFixture) -> None:
     """Retry diagnostics contain no authorization header or credential value."""
     secret = "credential-that-must-not-appear"

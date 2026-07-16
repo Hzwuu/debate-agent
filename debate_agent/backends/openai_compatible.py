@@ -78,7 +78,7 @@ class OpenAICompatibleBackend(ModelBackend):
         response.raise_for_status()
         try:
             response_payload = response.json()
-        except json.JSONDecodeError as error:
+        except (json.JSONDecodeError, UnicodeDecodeError) as error:
             raise ModelCallError("model response was malformed") from error
 
         if not isinstance(response_payload, dict):
