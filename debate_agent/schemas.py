@@ -5,32 +5,32 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, model_validator
 
 
 NonEmptyText = Annotated[str, Field(min_length=1)]
 TopicText = Annotated[str, Field(min_length=3, max_length=500)]
-Score = Annotated[int, Field(ge=0, le=100)]
+Score = Annotated[StrictInt, Field(ge=0, le=100)]
 
 
-class StrictSchema(BaseModel):
-    """Base schema that rejects unexpected fields and trims user text."""
+class ApiSchema(BaseModel):
+    """Base API schema that rejects unexpected fields and trims user text."""
 
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
 
-class DebateRequest(StrictSchema):
+class DebateRequest(ApiSchema):
     """Validated request used to start a debate."""
 
     topic: TopicText
     pro_position: NonEmptyText
     con_position: NonEmptyText
-    rounds: int = Field(default=2, ge=1, le=5)
-    use_retrieval: bool = True
+    rounds: StrictInt = Field(default=2, ge=1, le=5)
+    use_retrieval: StrictBool = True
     judge_backend: Literal["local", "cloud"] = "cloud"
 
 
-class Claim(StrictSchema):
+class Claim(ApiSchema):
     """One explicit claim made by a debate participant."""
 
     text: NonEmptyText
@@ -38,10 +38,10 @@ class Claim(StrictSchema):
     supporting_evidence: list[NonEmptyText] = Field(default_factory=list)
 
 
-class Speech(StrictSchema):
+class Speech(ApiSchema):
     """A public, structured turn in a debate transcript."""
 
-    round_number: int = Field(ge=1)
+    round_number: StrictInt = Field(ge=1)
     round_type: Literal["opening", "rebuttal", "question", "answer", "closing"]
     side: Literal["pro", "con"]
     content: NonEmptyText
@@ -51,10 +51,10 @@ class Speech(StrictSchema):
     concessions: list[NonEmptyText] = Field(default_factory=list)
     unresolved_issues: list[NonEmptyText] = Field(default_factory=list)
     public_response: NonEmptyText
-    structured_output_failed: bool = False
+    structured_output_failed: StrictBool = False
 
 
-class TopicAnalysis(StrictSchema):
+class TopicAnalysis(ApiSchema):
     """Neutral framing prepared before debate turns begin."""
 
     topic: TopicText
@@ -64,15 +64,15 @@ class TopicAnalysis(StrictSchema):
     shared_definitions: dict[str, NonEmptyText] = Field(default_factory=dict)
 
 
-class DimensionScores(StrictSchema):
+class DimensionScores(ApiSchema):
     """The six rubric dimensions and their validated total for one side."""
 
-    position_consistency: int = Field(ge=0, le=15)
-    logic: int = Field(ge=0, le=25)
-    evidence: int = Field(ge=0, le=25)
-    rebuttal: int = Field(ge=0, le=20)
-    clarity: int = Field(ge=0, le=10)
-    rule_compliance: int = Field(ge=0, le=5)
+    position_consistency: StrictInt = Field(ge=0, le=15)
+    logic: StrictInt = Field(ge=0, le=25)
+    evidence: StrictInt = Field(ge=0, le=25)
+    rebuttal: StrictInt = Field(ge=0, le=20)
+    clarity: StrictInt = Field(ge=0, le=10)
+    rule_compliance: StrictInt = Field(ge=0, le=5)
     total_score: Score
 
     @model_validator(mode="after")
@@ -93,7 +93,7 @@ class DimensionScores(StrictSchema):
         return self
 
 
-class CitationAuditItem(StrictSchema):
+class CitationAuditItem(ApiSchema):
     """Assessment of whether one cited source supports a claim."""
 
     claim: NonEmptyText
@@ -102,7 +102,7 @@ class CitationAuditItem(StrictSchema):
     notes: str = ""
 
 
-class JudgeVerdict(StrictSchema):
+class JudgeVerdict(ApiSchema):
     """Final judge evaluation, scores, and improvement guidance."""
 
     pro_score: DimensionScores
@@ -132,36 +132,36 @@ class JudgeVerdict(StrictSchema):
         return self
 
 
-class DocumentResponse(StrictSchema):
+class DocumentResponse(ApiSchema):
     """Metadata for one uploaded document."""
 
     document_id: NonEmptyText
     filename: NonEmptyText
     content_type: NonEmptyText
-    size_bytes: int = Field(ge=0)
-    page_count: int = Field(ge=0)
+    size_bytes: StrictInt = Field(ge=0)
+    page_count: StrictInt = Field(ge=0)
     created_at: datetime
 
 
-class DocumentsResponse(StrictSchema):
+class DocumentsResponse(ApiSchema):
     """Paginated-free response containing all available document metadata."""
 
     documents: list[DocumentResponse] = Field(default_factory=list)
 
 
-class DebateSummary(StrictSchema):
+class DebateSummary(ApiSchema):
     """Compact state returned when listing debates."""
 
     debate_id: NonEmptyText
     topic: TopicText
     status: Literal["pending", "running", "completed", "interrupted", "failed"]
-    rounds: int = Field(ge=1, le=5)
+    rounds: StrictInt = Field(ge=1, le=5)
     created_at: datetime
     updated_at: datetime
     winner: Literal["pro", "con", "draw"] | None = None
 
 
-class DebateResponse(StrictSchema):
+class DebateResponse(ApiSchema):
     """Full debate result including transcript and optional verdict."""
 
     debate: DebateSummary
@@ -169,16 +169,16 @@ class DebateResponse(StrictSchema):
     verdict: JudgeVerdict | None = None
 
 
-class TranscriptResponse(StrictSchema):
+class TranscriptResponse(ApiSchema):
     """Transcript-only response for a single debate."""
 
     debate_id: NonEmptyText
     transcript: list[Speech] = Field(default_factory=list)
 
 
-class HealthResponse(StrictSchema):
+class HealthResponse(ApiSchema):
     """Health status exposed by the service health endpoint."""
 
     status: Literal["ok"] = "ok"
     version: NonEmptyText
-    database_available: bool
+    database_available: StrictBool

@@ -42,6 +42,25 @@ def test_debate_request_supplies_api_defaults_and_rejects_invalid_rounds() -> No
         )
 
 
+@pytest.mark.parametrize(
+    ("field_name", "value"),
+    (("rounds", "2"), ("use_retrieval", "false")),
+)
+def test_debate_request_rejects_string_control_values(
+    field_name: str, value: str
+) -> None:
+    """Control fields accept JSON booleans and numbers, not string lookalikes."""
+    payload = {
+        "topic": "Should cities restrict private cars?",
+        "pro_position": "Yes, to reduce congestion.",
+        "con_position": "No, because accessibility matters.",
+        field_name: value,
+    }
+
+    with pytest.raises(ValidationError):
+        DebateRequest(**payload)
+
+
 def test_complete_verdict_accepts_matching_100_and_90_scorecards() -> None:
     """A fully populated verdict accepts scorecards that match their totals."""
     verdict = JudgeVerdict(
@@ -72,6 +91,20 @@ def test_verdict_rejects_dimension_totals_that_do_not_match_side_total() -> None
             clarity=10,
             rule_compliance=5,
             total_score=99,
+        )
+
+
+def test_dimension_scores_reject_boolean_score_values() -> None:
+    """Boolean values cannot silently become numeric rubric scores."""
+    with pytest.raises(ValidationError):
+        DimensionScores(
+            position_consistency=True,
+            logic=25,
+            evidence=25,
+            rebuttal=20,
+            clarity=10,
+            rule_compliance=5,
+            total_score=86,
         )
 
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -66,3 +66,42 @@ class Settings(BaseSettings):
     def normalize_log_level(cls, value: object) -> object:
         """Accept conventional lower-case environment values while storing uppercase."""
         return value.upper() if isinstance(value, str) else value
+
+    @property
+    def offline_mock_mode(self) -> bool:
+        """Whether all model work is intentionally kept offline and mocked."""
+        return self.model_backend == "mock"
+
+    @property
+    def effective_judge_backend(self) -> Literal["mock", "local", "cloud"]:
+        """Return the backend that will actually be called by the judge."""
+        return "mock" if self.offline_mock_mode else self.judge_backend
+
+    @property
+    def cloud_model_required(self) -> bool:
+        """Whether the selected runtime configuration will make a cloud request."""
+        return not self.offline_mock_mode and (
+            self.model_backend == "cloud" or self.effective_judge_backend == "cloud"
+        )
+
+    @model_validator(mode="after")
+    def require_cloud_configuration(self) -> "Settings":
+        """Fail early when an enabled cloud backend has no usable credentials."""
+        if not self.cloud_model_required:
+            return self
+
+        missing = [
+            name
+            for name, value in (
+                ("CLOUD_MODEL_BASE_URL", self.cloud_model_base_url),
+                ("CLOUD_MODEL_API_KEY", self.cloud_model_api_key.get_secret_value()),
+                ("CLOUD_MODEL_NAME", self.cloud_model_name),
+            )
+            if not value.strip()
+        ]
+        if missing:
+            missing_names = ", ".join(missing)
+            raise ValueError(
+                f"Cloud model configuration is required; missing {missing_names}."
+            )
+        return self
