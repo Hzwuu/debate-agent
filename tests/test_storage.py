@@ -178,6 +178,55 @@ def test_documents_chunks_and_fts_index_are_persisted(
     assert indexed_count == 2
 
 
+def test_replace_chunks_removes_old_orm_and_fts_entries(
+    repository: DebateRepository,
+) -> None:
+    """Replacing chunks removes every prior chunk from both storage projections."""
+    document = repository.create_document(
+        filename="evidence.txt",
+        content_type="text/plain",
+        size_bytes=64,
+        page_count=1,
+    )
+    old_chunks = repository.replace_chunks(
+        document.id,
+        [
+            {"content": "Obsolete evidence about traffic.", "page_number": 1},
+            {"content": "Obsolete evidence about emissions.", "page_number": 1},
+        ],
+    )
+    new_chunks = repository.replace_chunks(
+        document.id,
+        [{"content": "Current evidence supports congestion pricing.", "page_number": 1}],
+    )
+
+    orm_chunks = repository.list_chunks(document.id)
+    with repository.database.engine.connect() as connection:
+        fts_rows = connection.execute(
+            text(
+                "SELECT chunk_id, content FROM chunk_fts "
+                "WHERE document_id = :document_id"
+            ),
+            {"document_id": document.id},
+        ).all()
+
+    old_ids = {chunk.id for chunk in old_chunks}
+    old_contents = {chunk.content for chunk in old_chunks}
+    new_ids = {chunk.id for chunk in new_chunks}
+    new_contents = {chunk.content for chunk in new_chunks}
+    orm_ids = {chunk.id for chunk in orm_chunks}
+    orm_contents = {chunk.content for chunk in orm_chunks}
+    fts_ids = {row.chunk_id for row in fts_rows}
+    fts_contents = {row.content for row in fts_rows}
+
+    assert old_ids.isdisjoint(orm_ids)
+    assert old_contents.isdisjoint(orm_contents)
+    assert old_ids.isdisjoint(fts_ids)
+    assert old_contents.isdisjoint(fts_contents)
+    assert new_ids == orm_ids == fts_ids
+    assert new_contents == orm_contents == fts_contents
+
+
 def test_delete_document_removes_document_chunks_and_fts_rows(
     repository: DebateRepository,
 ) -> None:
