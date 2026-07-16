@@ -17,7 +17,7 @@ _REDACTED = "[REDACTED]"
 _AUTHORIZATION_PATTERN = re.compile(
     r"(?ix)"
     r"(?P<prefix>(?<!\w)[\"']?authorization[\"']?\s*[:=]\s*)"
-    r"(?P<value>\"(?:[^\"\\]|\\.)*\"|'(?:[^'\\]|\\.)*'|[^\n,;}\]]+)"
+    r"(?P<value>\[REDACTED\]|\"(?:[^\"\\]|\\.)*\"|'(?:[^'\\]|\\.)*'|[^\n,;}\]]+)"
 )
 _FIELD_VALUE_PATTERN = re.compile(
     r"(?ix)"
@@ -108,6 +108,8 @@ class RedactSensitiveDataFilter(logging.Filter):
             )
         elif record.exc_text:
             record.exc_text = _redact_text(record.exc_text)
+        if record.stack_info:
+            record.stack_info = _redact_text(record.stack_info)
 
         for name, value in tuple(record.__dict__.items()):
             if name not in _BUILTIN_RECORD_FIELDS:
@@ -129,15 +131,28 @@ def _add_redaction_filter(target: logging.Filterer) -> None:
     target.addFilter(redaction_filter)
 
 
+def _package_loggers(logger: logging.Logger) -> list[logging.Logger]:
+    """Return the package logger and every existing named descendant logger."""
+    prefix = f"{logger.name}."
+    descendants = [logger]
+    descendants.extend(
+        candidate
+        for name, candidate in logger.manager.loggerDict.items()
+        if name.startswith(prefix) and isinstance(candidate, logging.Logger)
+    )
+    return descendants
+
+
 def configure_logging(level: str | int = "INFO") -> logging.Logger:
     """Configure the package logger once and return it for application use."""
     logger = logging.getLogger("debate_agent")
     with _CONFIGURE_LOCK:
         logger.setLevel(level)
         logger.propagate = False
-        _add_redaction_filter(logger)
-        for handler in logger.handlers:
-            _add_redaction_filter(handler)
+        for package_logger in _package_loggers(logger):
+            _add_redaction_filter(package_logger)
+            for handler in package_logger.handlers:
+                _add_redaction_filter(handler)
         if not any(getattr(handler, _HANDLER_MARKER, False) for handler in logger.handlers):
             handler = logging.StreamHandler()
             handler.setFormatter(

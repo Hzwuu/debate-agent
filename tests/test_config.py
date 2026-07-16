@@ -177,6 +177,78 @@ def test_configure_logging_protects_preexisting_package_handlers() -> None:
     assert "request_id=42" in rendered
 
 
+def test_configure_logging_protects_preexisting_child_handlers() -> None:
+    """Handlers owned by existing child loggers receive redacted records."""
+    parent_logger = logging.getLogger("debate_agent")
+    child_logger = parent_logger.getChild("child")
+    original_filters = child_logger.filters[:]
+    output = StringIO()
+    handler = logging.StreamHandler(output)
+    handler.setFormatter(logging.Formatter("%(message)s"))
+    child_logger.addHandler(handler)
+    try:
+        configure_logging("INFO")
+        child_logger.error(
+            "Authorization: Basic child-handler-credential; request_id=42"
+        )
+
+        rendered = output.getvalue()
+        assert "child-handler-credential" not in rendered
+        assert "Authorization: [REDACTED]" in rendered
+        assert "request_id=42" in rendered
+    finally:
+        child_logger.removeHandler(handler)
+        child_logger.filters[:] = original_filters
+
+
+def test_configured_logging_redacts_stack_info_in_handler_output(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Stack-info text appended by formatters cannot expose API-key values."""
+    logger = logging.getLogger("debate_agent")
+    output = StringIO()
+    handler = logging.StreamHandler(output)
+    handler.setFormatter(logging.Formatter("%(message)s"))
+    logger.addHandler(handler)
+    configure_logging("INFO")
+    monkeypatch.setattr(
+        logger,
+        "findCaller",
+        lambda *args, **kwargs: (
+            __file__,
+            1,
+            "test_stack_info",
+            "Stack (most recent call last):\n"
+            "cloud_model_api_key=stack-credential\n",
+        ),
+    )
+
+    logger.error("stack capture", stack_info=True)
+
+    rendered = output.getvalue()
+    assert "stack-credential" not in rendered
+    assert "stack capture" in rendered
+    assert "cloud_model_api_key=[REDACTED]" in rendered
+    assert "Stack (most recent call last)" in rendered
+
+
+def test_configured_logging_keeps_redacted_output_idempotent() -> None:
+    """Logger and handler filters never add a second redaction bracket."""
+    logger = logging.getLogger("debate_agent")
+    output = StringIO()
+    handler = logging.StreamHandler(output)
+    handler.setFormatter(logging.Formatter("%(message)s"))
+    logger.addHandler(handler)
+    configure_logging("INFO")
+
+    logger.error("Authorization: Basic idempotence-credential; request_id=42")
+
+    rendered = output.getvalue()
+    assert "idempotence-credential" not in rendered
+    assert "[REDACTED]]" not in rendered
+    assert rendered == "Authorization: [REDACTED]; request_id=42\n"
+
+
 def test_logging_redacts_canonical_sensitive_key_families() -> None:
     """Case and separator variants of sensitive keys are redacted everywhere."""
     logger = logging.getLogger("debate_agent")
