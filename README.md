@@ -8,6 +8,8 @@ The default configuration is intentionally offline: `MODEL_BACKEND=mock` runs a
 deterministic no-network model, so a fresh checkout is testable without an API
 key or a local model server.
 
+> 面向普通使用者的逐步安装、运行和排错说明见[用户操作手册](docs/USER_MANUAL.md)。
+
 ## Features
 
 - Durable sequential debates with opening statements, configurable paired
