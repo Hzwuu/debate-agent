@@ -10,6 +10,36 @@ from debate_agent.api import create_app
 from debate_agent.config import Settings
 
 
+async def test_api_homepage_returns_chinese_html(tmp_path: Path) -> None:
+    app = create_app(
+        Settings(
+            _env_file=None,
+            database_url=f"sqlite:///{(tmp_path / 'homepage.sqlite3').as_posix()}",
+            documents_path=tmp_path / "documents",
+        )
+    )
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        response = await client.get("/")
+
+    assert response.status_code == 200
+    assert "text/html" in response.headers["content-type"]
+    assert "Debate Agent" in response.text
+    assert "多智能体辩论系统 API 服务已正常运行" in response.text
+    assert "运行中" in response.text
+    assert 'href="/docs"' in response.text
+    assert 'href="/health"' in response.text
+    for endpoint in (
+        "POST /debates",
+        "POST /debates/{debate_id}/run",
+        "GET /debates/{debate_id}",
+        "GET /debates/{debate_id}/transcript",
+        "POST /documents",
+        "GET /documents",
+    ):
+        assert endpoint in response.text
+
+
 async def test_api_creates_runs_and_queries_a_debate(tmp_path: Path) -> None:
     app = create_app(
         Settings(

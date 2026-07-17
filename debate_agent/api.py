@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from typing import AsyncIterator
 
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from sqlalchemy import text
 
 from debate_agent import __version__
@@ -41,6 +41,59 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(title="Debate Agent", version=__version__, lifespan=lifespan)
     app.state.container = container
     _install_exception_handlers(app)
+
+    @app.get("/", response_class=HTMLResponse, include_in_schema=False)
+    async def homepage() -> HTMLResponse:
+        """Serve a small human-friendly landing page for the API service."""
+        return HTMLResponse(
+            content="""<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Debate Agent</title>
+  <style>
+    :root { color-scheme: light; font-family: "Microsoft YaHei", system-ui, sans-serif; }
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: linear-gradient(135deg, #eef6ff, #f8fafc); color: #172554; }
+    main { width: min(720px, calc(100% - 32px)); padding: 42px; border: 1px solid #dbeafe; border-radius: 22px; background: rgba(255,255,255,.94); box-shadow: 0 18px 50px rgba(30, 64, 175, .12); }
+    h1 { margin: 0; font-size: clamp(2rem, 5vw, 3.1rem); letter-spacing: -.04em; }
+    .description { margin: 14px 0 20px; color: #475569; font-size: 1.05rem; }
+    .status { display: inline-flex; gap: 8px; align-items: center; padding: 8px 12px; border-radius: 999px; background: #dcfce7; color: #166534; font-weight: 700; }
+    .status::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 0 4px rgba(34,197,94,.15); }
+    .actions { display: flex; flex-wrap: wrap; gap: 12px; margin: 28px 0; }
+    .button { display: inline-block; padding: 11px 17px; border-radius: 10px; text-decoration: none; font-weight: 700; background: #1d4ed8; color: #fff; }
+    .button.secondary { background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; }
+    h2 { margin: 0 0 12px; font-size: 1.1rem; }
+    ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+    li { padding: 10px 12px; border-radius: 9px; background: #f8fafc; color: #334155; font-family: Consolas, "Courier New", monospace; font-size: .9rem; }
+    .method { color: #1d4ed8; font-weight: 800; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Debate Agent</h1>
+    <p class="description">多智能体辩论系统 API 服务已正常运行</p>
+    <p class="status">当前服务状态：运行中</p>
+    <nav class="actions" aria-label="服务入口">
+      <a class="button" href="/docs">查看 API 文档</a>
+      <a class="button secondary" href="/health">检查服务状态</a>
+    </nav>
+    <section>
+      <h2>主要接口</h2>
+      <ul>
+        <li><span class="method">POST /debates</span></li>
+        <li><span class="method">POST /debates/{debate_id}/run</span></li>
+        <li><span class="method">GET /debates/{debate_id}</span></li>
+        <li><span class="method">GET /debates/{debate_id}/transcript</span></li>
+        <li><span class="method">POST /documents</span></li>
+        <li><span class="method">GET /documents</span></li>
+      </ul>
+    </section>
+  </main>
+</body>
+</html>"""
+        )
 
     @app.post("/debates", response_model=DebateResponse, status_code=201)
     async def create_debate(request: DebateRequest) -> DebateResponse:
