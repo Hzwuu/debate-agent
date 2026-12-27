@@ -1,14 +1,10 @@
 # Debate Agent
 
-A persistent, evidence-aware multi-agent debate MVP. Two participants argue
-opposing positions, a judge produces a scored verdict, and every executed stage,
-retrieval snapshot, and model-call audit record is stored in SQLite.
+这是一个多智能体辩论与证据检索实验。正反双方围绕同一辩题发言、反驳和交叉质询，裁判给出评分与判决。导入本地资料后，可以回看每轮检索到的证据，并在 SQLite 中查看发言、引用和调用记录。
 
-The default configuration is intentionally offline: `MODEL_BACKEND=mock` runs a
-deterministic no-network model, so a fresh checkout is testable without an API
-key or a local model server.
+默认的 `mock` 模式让辩手和裁判都使用模拟输出，适合离线检查流程。评分不代表真实模型的表现。要比较模型，需要另行配置本地服务或云端接口，云端调用可能产生费用。
 
-> 面向普通使用者的逐步安装、运行和排错说明见[用户操作手册](docs/USER_MANUAL.md)。
+[用户操作手册](docs/USER_MANUAL.md) · [快速开始](#quick-start) · [模型配置](#model-configuration)
 
 ## Features
 
@@ -39,7 +35,7 @@ flowchart LR
 ```
 
 The orchestrator commits each completed stage. A later `POST /debates/{id}/run`
-or `debate show` can therefore inspect persisted work; rerunning a completed
+or `python -m debate_agent show <debate-id>` can therefore inspect persisted work; rerunning a completed
 debate skips already completed stages.
 
 ```mermaid
@@ -56,27 +52,24 @@ stateDiagram-v2
 
 ## Quick start
 
-Requires Python 3.11 or newer. In PowerShell:
+使用 Python 3.11 或更高版本。在新目录中克隆项目，已有本地副本时直接进入仓库根目录。
 
-```powershell
-cd D:\Documents\论文实验\debate-agent
+```bash
+git clone https://github.com/Hzwuu/debate-agent.git
+cd debate-agent
 python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
-python -m pip install -e '.[dev]'
-Copy-Item .env.example .env
-python -m debate_agent debate --topic "Should cities add more bike lanes?" --pro "They improve safe transport." --con "They can reduce road capacity." --rounds 1
 ```
 
-The final command uses the mock backend from `.env.example`, creates
-`data/debate.db`, and prints compact progress plus a final verdict. The project
-does not send any model request in this mode.
+激活虚拟环境。Windows PowerShell 执行 `.\.venv\Scripts\Activate.ps1`，macOS 或 Linux 执行 `source .venv/bin/activate`。如果本机使用 `python3` 启动 Python，请用它创建虚拟环境。
 
-For optional FAISS vector search, install the RAG extra as well:
+首次运行无需创建 `.env`。如果已有该文件或设置了环境变量，请先确认 `MODEL_BACKEND=mock`。此模式下，即使裁判选项默认为 `cloud`，裁判也使用同一个模拟后端。
 
-```powershell
-python -m pip install -e '.[dev,rag]'
+```bash
+python -m pip install -e ".[dev]"
+python -m debate_agent debate --topic "城市是否应增加自行车道？" --pro "可以改善出行安全。" --con "会减少机动车道容量。" --rounds 1 --no-use-retrieval
 ```
+
+终端会显示各阶段进度和最终判决，默认数据库为 `data/debate.db`。这条命令跳过证据检索。要观察检索结果，先按[文档导入说明](#secure-document-ingest)添加资料，再把 `--no-use-retrieval` 换成 `--use-retrieval`。可选的 FAISS 向量检索依赖可用 `python -m pip install -e ".[dev,rag]"` 安装。
 
 ## Deployment on an 8 GB machine
 
@@ -99,7 +92,7 @@ the actual memory use.
 
 ## Model configuration
 
-Copy `.env.example` to the ignored `.env` file. `Settings` reads it at startup;
+To configure a real model, copy `.env.example` to `.env` if it does not already exist. `Settings` reads it at startup;
 restart the CLI/API process after changing a model configuration. Never commit a
 real `.env` or paste an API key into logs, tickets, or this README.
 
@@ -131,7 +124,7 @@ LOCAL_MODEL_TIMEOUT=120
   identifier shown by LM Studio. Its
   [OpenAI-compatible endpoint reference](https://lmstudio.ai/docs/developer/openai-compat)
   documents the endpoint.
-- **llama.cpp:** start `llama-server -m path\to\model.gguf --port 8080` and use
+- **llama.cpp:** start `llama-server -m path/to/model.gguf --port 8080` and use
   `http://localhost:8080/v1`. Pick a model with an appropriate chat template
   and JSON-output support; see the official
   [llama-server guide](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md).
@@ -174,7 +167,7 @@ credential.
 - `local` uses the `LOCAL_MODEL_*` values.
 - `cloud` uses the `CLOUD_MODEL_*` values.
 
-The per-debate `judge_backend` is `local` or `cloud`; use
+Outside mock mode, the per-debate `judge_backend` is `local` or `cloud`; use
 `--judge-backend local` / `--judge-backend cloud` in the CLI or the JSON field
 in `POST /debates`. A useful hybrid is local participants plus a cloud judge:
 set `MODEL_BACKEND=local`, keep valid `CLOUD_MODEL_*` settings, and request the
@@ -196,7 +189,7 @@ evidence. This is a safety boundary, not a guarantee that a model will never
 repeat unsafe content.
 
 ```powershell
-python -m debate_agent ingest .\evidence.md
+python -m debate_agent ingest ./evidence.md
 python -m debate_agent documents
 ```
 
